@@ -1,0 +1,609 @@
+\PassOptionsToPackage{table}{xcolor}
+\documentclass[10pt,aspectratio=169]{beamer}
+
+% Harmony Search presentation, built on the SINTEF-inspired Beamer template.
+% Compile with: latexmk -pdf -interaction=nonstopmode main.tex
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[default]{sourcesanspro}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepackage{fontawesome5}
+\usepackage{microtype}
+\usetikzlibrary{arrows.meta,calc,positioning,shapes.geometric}
+\pgfplotsset{compat=1.18}
+
+% -----------------------------------------------------------------------------
+% SINTEF-inspired visual system
+% -----------------------------------------------------------------------------
+\definecolor{SintefBlue}{HTML}{005B82}
+\definecolor{SintefDeep}{HTML}{003B5C}
+\definecolor{SintefGreen}{HTML}{14B878}
+\definecolor{SintefLime}{HTML}{CDEFE1}
+\definecolor{SintefSky}{HTML}{DDEFF5}
+\definecolor{SintefRed}{HTML}{BE3C37}
+\definecolor{SintefYellow}{HTML}{C89B14}
+\definecolor{SintefInk}{HTML}{183642}
+\definecolor{SintefMuted}{HTML}{607781}
+\definecolor{SintefGrey}{HTML}{EBEBE6}
+\definecolor{SintefPaper}{HTML}{F8FAF9}
+
+\usetheme{default}
+\usefonttheme{professionalfonts}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{items}[circle]
+\setbeamersize{text margin left=9mm,text margin right=9mm}
+
+\setbeamercolor{normal text}{fg=SintefInk,bg=white}
+\setbeamercolor{structure}{fg=SintefGreen}
+\setbeamercolor{alerted text}{fg=SintefRed}
+\setbeamercolor{frametitle}{fg=SintefDeep,bg=white}
+\setbeamercolor{block title}{fg=white,bg=SintefBlue}
+\setbeamercolor{block body}{fg=SintefInk,bg=SintefSky!55!white}
+\setbeamercolor{block title example}{fg=white,bg=SintefGreen}
+\setbeamercolor{block body example}{fg=SintefInk,bg=SintefLime!70!white}
+\setbeamercolor{block title alerted}{fg=white,bg=SintefRed}
+\setbeamercolor{block body alerted}{fg=SintefInk,bg=SintefRed!8!white}
+
+\setbeamerfont{title}{size=\fontsize{29}{32},series=\bfseries}
+\setbeamerfont{subtitle}{size=\fontsize{14}{17},series=\mdseries}
+\setbeamerfont{frametitle}{size=\fontsize{18}{21},series=\bfseries}
+\setbeamerfont{framesubtitle}{size=\small,series=\mdseries}
+\setbeamerfont{block title}{size=\small,series=\bfseries}
+\setbeamerfont{block body}{size=\small}
+\setbeamerfont{footline}{size=\fontsize{6.5}{7.5}}
+
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamertemplate{itemize item}{\raisebox{.15ex}{\scriptsize\color{SintefGreen}$\bullet$}}
+\setbeamertemplate{itemize subitem}{\raisebox{.15ex}{\tiny\color{SintefBlue}$\bullet$}}
+\setlength{\leftmargini}{4.2mm}
+\setlength{\leftmarginii}{3.5mm}
+
+% Compact wordmark used in lieu of an external logo asset.
+\newcommand{\sintefmark}[1][SintefBlue]{%
+  {\color{#1}\fontsize{11}{11}\selectfont\bfseries\sffamily UTCN}%
+}
+
+\newcommand{\eyebrow}[1]{%
+  {\color{SintefGreen}\bfseries\scriptsize\MakeUppercase{#1}}\par\vspace{1mm}%
+}
+
+\newcommand{\metric}[3]{%
+  \begin{tikzpicture}
+    \node[fill=#1!11,rounded corners=1.5mm,minimum width=.96\linewidth,
+      minimum height=18mm,inner sep=2.6mm,align=left] (m) {%
+      \makebox[.82\linewidth][l]{%
+        {\color{#1}\fontsize{24}{25}\selectfont\bfseries #2}\hfill
+        {\color{SintefMuted}\scriptsize\begin{tabular}{r}#3\end{tabular}}}};
+    \fill[#1] (m.north west) rectangle ([xshift=1.7mm]m.south west);
+  \end{tikzpicture}%
+}
+
+\newcommand{\sectionframe}[2]{%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \fill[SintefBlue] (current page.south west) rectangle (current page.north east);
+      \fill[SintefGreen] (current page.south west) rectangle
+        ([xshift=4.5mm]current page.north west);
+      \draw[white!15,line width=.4pt]
+        ([xshift=91mm]current page.south west) circle (38mm);
+      \draw[white!10,line width=8mm]
+        ([xshift=104mm,yshift=-4mm]current page.south west) circle (31mm);
+      \node[anchor=north west,text=white!70,font=\bfseries\scriptsize]
+        at ([xshift=12mm,yshift=-10mm]current page.north west) {#1};
+      \node[anchor=west,text=white,align=left,text width=11.3cm,
+        font=\fontsize{26}{30}\selectfont\bfseries]
+        at ([xshift=12mm,yshift=2mm]current page.west) {#2};
+      \node[anchor=south west] at ([xshift=12mm,yshift=8mm]current page.south west)
+        {\sintefmark[white]};
+    \end{tikzpicture}
+  \end{frame}%
+}
+
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,ht=13mm,dp=2mm,leftskip=9mm,rightskip=9mm]{frametitle}
+    \vspace*{3.1mm}\usebeamerfont{frametitle}\insertframetitle
+    \ifx\insertframesubtitle\empty\else
+      \hfill{\usebeamerfont{framesubtitle}\color{SintefMuted}\insertframesubtitle}
+    \fi
+  \end{beamercolorbox}
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[SintefGreen]
+      ([xshift=9mm,yshift=-14.2mm]current page.north west) rectangle
+      ([xshift=39mm,yshift=-13.35mm]current page.north west);
+    \fill[SintefGrey]
+      ([xshift=39mm,yshift=-14.2mm]current page.north west) rectangle
+      ([xshift=-9mm,yshift=-13.35mm]current page.north east);
+  \end{tikzpicture}%
+}
+
+\setbeamertemplate{footline}{%
+  \leavevmode
+  \hbox{%
+    \begin{beamercolorbox}[wd=.72\paperwidth,ht=3.8mm,dp=1.5mm,leftskip=9mm]{normal text}
+      \usebeamerfont{footline}\color{SintefMuted}%
+      HARMONY SEARCH / EVOLUTIVE SYSTEMS / UTCN 2026
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.28\paperwidth,ht=3.8mm,dp=1.5mm,rightskip=9mm plus 1fil]{normal text}
+      \usebeamerfont{footline}\color{SintefBlue}\bfseries
+      \insertframenumber\enspace/\enspace\inserttotalframenumber
+    \end{beamercolorbox}%
+  }%
+}
+
+% -----------------------------------------------------------------------------
+% Metadata
+% -----------------------------------------------------------------------------
+\title{Harmony Search}
+\subtitle{A music-inspired metaheuristic, tested on the Rastrigin function}
+\author{Popovici Andrei \and Sorodoc Matei}
+\institute{Evolutive Systems \textperiodcentered{} Prof.\ H.\ V\u{a}lean \textperiodcentered{} UTCN}
+\date{December 2026}
+
+\newcommand{\shot}[2][\linewidth]{%
+  \begin{tikzpicture}
+    \node[inner sep=0,rounded corners=1mm] {\includegraphics[width=#1]{figs/#2}};
+  \end{tikzpicture}}
+
+\begin{document}
+
+% 01 — Title ------------------------------------------------------------------
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[SintefPaper] (current page.south west) rectangle (current page.north east);
+    \fill[SintefBlue]
+      ([xshift=101mm]current page.south west) rectangle (current page.north east);
+    \fill[SintefGreen]
+      ([xshift=96.5mm]current page.south west) rectangle
+      ([xshift=101mm]current page.north west);
+    % a harmony memory as a stave: five lines, notes = stored harmonies
+    \coordinate (o) at ([xshift=-55mm,yshift=-10mm]current page.east);
+    \foreach \k in {0,...,4}{
+      \draw[white!35,line width=.5pt] ($(o)+(0,\k*5mm)$) -- ++(46mm,0);
+    }
+    \foreach \x/\y/\c in {3/2.5/white!80,10/12.5/white!80,17/7.5/white!80,
+                          24/17.5/white!80,31/5/SintefGreen,38/10/white!80}{
+      \fill[\c] ($(o)+(\x mm,\y mm)$) ellipse (2.1mm and 1.5mm);
+      \draw[\c,line width=.7pt] ($(o)+(\x mm,\y mm)+(2mm,0)$) -- ++(0,9mm);
+    }
+    \node[anchor=north west,text=white!80,font=\scriptsize\bfseries,align=left]
+      at ($(o)+(0,-6mm)$) {each note = one variable\\each chord = one candidate solution};
+
+    \node[anchor=north west] at ([xshift=11mm,yshift=-9mm]current page.north west)
+      {\sintefmark};
+    \node[anchor=north west,text=SintefMuted,font=\bfseries\scriptsize]
+      at ([xshift=11mm,yshift=-17mm]current page.north west)
+      {EVOLUTIVE SYSTEMS / PROJECT PRESENTATION};
+    \node[anchor=west,align=left,text width=8.4cm]
+      at ([xshift=11mm,yshift=5mm]current page.west) {%
+      {\usebeamerfont{title}\color{SintefDeep}\inserttitle\par}
+      \vspace{2.2mm}
+      {\usebeamerfont{subtitle}\color{SintefBlue}\insertsubtitle\par}
+    };
+    \node[anchor=south west,align=left,text=SintefInk]
+      at ([xshift=11mm,yshift=10mm]current page.south west) {%
+      {\bfseries Popovici Andrei\quad\textbullet\quad Sorodoc Matei}\\[.7mm]
+      {\small\color{SintefMuted}\insertinstitute}\\[-.2mm]
+      {\scriptsize\color{SintefMuted}Master CPS, year 1 \textperiodcentered{} \insertdate}
+    };
+  \end{tikzpicture}
+\end{frame}
+
+% 02 — Problem ----------------------------------------------------------------
+\begin{frame}{The problem: a minimum hidden among traps}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.45\textwidth}
+      \small
+      \eyebrow{Benchmark: Rastrigin function}
+      \vspace{-2mm}
+      \begin{equation*}
+        f(\mathbf{x}) = 10n + \sum_{i=1}^{n}\bigl[x_i^2 - 10\cos(2\pi x_i)\bigr]
+      \end{equation*}
+      \vspace{-2mm}
+      \begin{itemize}
+        \item Domain $x_i\in[-5.12,\,5.12]$. \textbf{Bowl} ($x_i^2$) plus
+              \textbf{ripples} ($\cos$); global minimum $f(\mathbf{0})=0$.
+        \item About $11^n$ local minima on the grid of integers: $121$ in 2-D,
+              $\approx 2.6\cdot10^{10}$ in 10-D.
+        \item Gradient methods stop in the nearest dip $\Rightarrow$ we need a
+              \alert{global, derivative-free} search.
+      \end{itemize}
+      \vspace{1mm}
+      {\color{SintefBlue}\bfseries Our question:} how does Harmony Search balance
+      exploration and exploitation on such a landscape?
+    \end{column}
+    \begin{column}{.52\textwidth}
+      \shot{landscape.png}\\[-.5mm]
+      {\tiny\color{SintefMuted}2-D Rastrigin surface, frame from our application.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 03 — Analogy ----------------------------------------------------------------
+\begin{frame}{The idea: optimisation as musical improvisation}
+  \eyebrow{Geem, Kim \& Loganathan, 2001}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.56\textwidth}
+      \renewcommand{\arraystretch}{1.25}
+      \begin{tabular}{@{}p{30mm}@{\quad$\longleftrightarrow$\quad}p{38mm}@{}}
+        \toprule
+        \textbf{Jazz band} & \textbf{Optimisation} \\
+        \midrule
+        musician              & decision variable $x_j$ \\
+        pitch played          & value of $x_j$ \\
+        harmony (chord)       & candidate solution $\mathbf{x}$ \\
+        aesthetic quality     & objective $f(\mathbf{x})$ \\
+        musicians' memory     & Harmony Memory (HM) \\
+        one practice session  & one iteration \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{.40\textwidth}
+      \eyebrow{A musician has three options}
+      \begin{enumerate}
+        \setlength{\itemsep}{1.5mm}
+        \item[\textcolor{SintefYellow}{\textbf{1}}] play a note \textbf{from memory}
+        \item[\textcolor{SintefRed}{\textbf{2}}] play a note from memory,
+              \textbf{slightly adjusted}
+        \item[\textcolor{SintefGreen}{\textbf{3}}] play a \textbf{completely random} note
+      \end{enumerate}
+      \vspace{2mm}
+      \begin{exampleblock}{Key point}
+        Each \emph{variable} is improvised separately: a new solution can mix
+        values from many stored solutions.
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 04 — Parameters and HM ------------------------------------------------------
+\begin{frame}{Step 1: parameters and initial memory}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.47\textwidth}
+      \small
+      \eyebrow{Five parameters}
+      \begin{tabular}{@{}lll@{}}
+        \toprule
+        & meaning & classic \\
+        \midrule
+        HMS  & harmonies kept in memory      & 20   \\
+        HMCR & prob.\ to take a note from HM  & 0.90 \\
+        PAR  & prob.\ to adjust that note    & 0.30 \\
+        bw   & max.\ adjustment (bandwidth)  & 0.20 \\
+        NI   & evaluation budget             & 2000 \\
+        \bottomrule
+      \end{tabular}
+      \vspace{2mm}
+
+      \eyebrow{Harmony Memory = matrix of HMS solutions}
+      \vspace{-1mm}
+      \[
+        \mathrm{HM}=\left[
+        \begin{array}{ccc|c}
+          x_1^{1} & \cdots & x_n^{1} & f(\mathbf{x}^{1})\\
+          \vdots  &        & \vdots  & \vdots\\
+          x_1^{H} & \cdots & x_n^{H} & f(\mathbf{x}^{H})
+        \end{array}\right],\quad x_j^{k}\sim\mathcal{U}(L,U)
+      \]
+      {\scriptsize\color{SintefMuted}$H=$ HMS; initial values are uniform in the domain.}
+    \end{column}
+    \begin{column}{.50\textwidth}
+      \shot{init.png}\\[-.5mm]
+      {\tiny\color{SintefMuted}20 random harmonies on the surface and in the table;
+       best in green, worst in red.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 05 — Improvisation ----------------------------------------------------------
+\begin{frame}{Step 2: improvise, one variable at a time}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.47\textwidth}
+      \small
+      For every variable $j=1,\dots,n$:
+      \begin{equation*}
+        x_j^{\text{new}} \leftarrow
+        \begin{cases}
+          x_j^{r},\ r\sim\mathcal{U}\{1..H\} & \text{prob.\ HMCR}\\[1mm]
+          \mathcal{U}(L,U) & \text{prob.\ } 1-\text{HMCR}
+        \end{cases}
+      \end{equation*}
+      \vspace{-1mm}
+      \begin{itemize}
+        \item \textbf{Memory consideration}: copy coordinate $j$ of a
+              \emph{random} stored harmony; $r$ is drawn again for each $j$.
+        \item \textbf{Random selection}: keeps the whole domain reachable.
+      \end{itemize}
+      \begin{block}{In the frame on the right}
+        $x$ from harmony \#15, $y$ from harmony \#17: the new
+        point is where the two yellow lines cross.
+      \end{block}
+    \end{column}
+    \begin{column}{.50\textwidth}
+      \shot{memory.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 06 — Pitch adjustment and selection -----------------------------------------
+\begin{frame}{Step 3: pitch adjustment, then keep it or discard it}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.49\textwidth}
+      \eyebrow{Pitch adjustment (only notes taken from memory)}
+      \vspace{-2mm}
+      {\small\[ x_j \leftarrow x_j + \mathrm{bw}\cdot u,\quad u\sim\mathcal{U}(-1,1)
+         \quad(\text{prob.\ PAR}) \]}
+      \vspace{-1mm}
+      \shot[.86\linewidth]{pitch.png}
+    \end{column}
+    \begin{column}{.49\textwidth}
+      \eyebrow{Memory update (replace the worst)}
+      \vspace{-2mm}
+      {\small\[ \text{if } f(\mathbf{x}^{\text{new}}) < f(\mathbf{x}^{\text{worst}})
+         :\ \ \mathbf{x}^{\text{worst}}\leftarrow\mathbf{x}^{\text{new}} \]}
+      \vspace{-1mm}
+      \shot[.86\linewidth]{replace.png}
+    \end{column}
+  \end{columns}
+  \vspace{1.5mm}
+  {\small Pitch adjustment = small \textbf{local} move.
+   Replacing only the worst = the memory \textbf{never gets worse} (elitist, steady-state).}
+\end{frame}
+
+% 07 — Whole algorithm --------------------------------------------------------
+\begin{frame}{The complete loop}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.55\textwidth}
+      \begin{tikzpicture}
+        \node[fill=SintefSky!60,rounded corners=1.5mm,inner sep=2.5mm,text width=.95\linewidth,font=\footnotesize]{%
+        \renewcommand{\arraystretch}{1.18}%
+        \begin{tabular}{@{}r@{\ \ }l@{}}
+          {\color{SintefMuted}\scriptsize 1} & HM $\leftarrow$ HMS random vectors in $[L,U]^n$; evaluate\\
+          {\color{SintefMuted}\scriptsize 2} & \textbf{while} evaluations $<$ NI \textbf{do}\\
+          {\color{SintefMuted}\scriptsize 3} & \quad\textbf{for} $j=1..n$ \textbf{do}\\
+          {\color{SintefMuted}\scriptsize 4} & \quad\quad\textbf{if} rand $<$ HMCR: $x_j \leftarrow \mathrm{HM}[r,j]$, random $r$
+             \ {\color{SintefYellow}\scriptsize\bfseries memory}\\
+          {\color{SintefMuted}\scriptsize 5} & \quad\quad\quad\textbf{if} rand $<$ PAR: $x_j \leftarrow x_j + \mathrm{bw}\,\mathcal{U}(-1,1)$
+             \ {\color{SintefRed}\scriptsize\bfseries pitch}\\
+          {\color{SintefMuted}\scriptsize 6} & \quad\quad\textbf{else}: $x_j \leftarrow \mathcal{U}(L,U)$
+             \ {\color{SintefGreen}\scriptsize\bfseries random}\\
+          {\color{SintefMuted}\scriptsize 7} & \quad clip $\mathbf{x}$ to $[L,U]$; evaluate $f(\mathbf{x})$\\
+          {\color{SintefMuted}\scriptsize 8} & \quad\textbf{if} $f(\mathbf{x}) < f(\text{worst})$: worst $\leftarrow \mathbf{x}$\\
+          {\color{SintefMuted}\scriptsize 9} & \textbf{return} the best harmony in HM
+        \end{tabular}};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{.41\textwidth}
+      \small
+      \eyebrow{Probabilities per variable (classic)}
+      \begin{tabular}{@{}lcc@{}}
+        \toprule
+        source of $x_j$ & formula & value\\
+        \midrule
+        memory, unchanged & HMCR$(1-$PAR$)$ & 63\,\%\\
+        memory, adjusted  & HMCR$\cdot$PAR  & 27\,\%\\
+        random            & $1-$HMCR        & 10\,\%\\
+        \bottomrule
+      \end{tabular}
+      \vspace{3mm}
+      \begin{block}{Cost}
+        One function evaluation per iteration; $\mathcal{O}(n)$ work to build a
+        candidate plus $\mathcal{O}(\mathrm{HMS})$ to find the worst.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 08 — Exploration vs exploitation and EA view --------------------------------
+\begin{frame}{Exploration vs.\ exploitation; link to EAs}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \small
+      \eyebrow{What each parameter controls}
+      \begin{itemize}
+        \setlength{\itemsep}{1mm}
+        \item \textbf{HMCR} $\uparrow$: more reuse of good values (exploitation);
+              HMCR $=1$ means no new values ever enter $\Rightarrow$ stagnation.
+        \item \textbf{PAR, bw}: local fine-tuning around stored values;
+              too small bw $\Rightarrow$ cannot leave a dip.
+        \item \textbf{HMS}: diversity of the memory; small HMS converges fast,
+              often prematurely.
+        \item \textbf{$1-$HMCR}: the only source of global jumps.
+      \end{itemize}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \eyebrow{Seen as an evolutionary algorithm}
+      \footnotesize
+      \begin{tabular}{@{}p{28mm}p{34mm}@{}}
+        \toprule
+        Harmony Search & EA equivalent\\
+        \midrule
+        memory consideration & multi-parent crossover\\
+        pitch adjustment & uniform mutation, step bw\\
+        random selection & random-reset mutation\\
+        replace the worst & steady-state $(\mu{+}1)$ selection\\
+        \bottomrule
+      \end{tabular}
+
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 09 — Implementation / app ---------------------------------------------------
+\begin{frame}{Our implementation}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.36\textwidth}
+      \footnotesize
+      \eyebrow{Algorithm core}
+      \begin{itemize}
+        \item \texttt{harmony\_search.py}: classic HS in $\approx$50 lines of NumPy.
+        \item Every iteration is logged, so the search can be replayed step by step.
+      \end{itemize}
+      \eyebrow{Visualisation (briefly)}
+      \begin{itemize}
+        \item ManimGL animation inside a PySide6 window.
+        \item \textbf{Explain} mode: one run, each step animated.
+        \item \textbf{Compare} mode: two parameter sets, same budget and seed.
+        \item Sliders for all parameters.
+      \end{itemize}
+    \end{column}
+    \begin{column}{.60\textwidth}
+      \shot{app_window.png}\\[-.5mm]
+      {\tiny\color{SintefMuted}The Harmony Search lab: parameters on the left,
+       animation and live Harmony Memory on the right.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 10 — Experiment 1 -----------------------------------------------------------
+\begin{frame}{Experiment 1: classic vs.\ ``stuck'' (2-D)}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.58\textwidth}
+      \shot{compare.png}\\[-.5mm]
+      {\tiny\color{SintefMuted}Same seed, same 2000 evaluations. Run B stops at
+       $(-1.99,-1.00)$, a local minimum with $f\approx4.97$.}
+    \end{column}
+    \begin{column}{.38\textwidth}
+      \eyebrow{30 seeds, 2000 evaluations each}
+      \small
+      \begin{tabular}{@{}lccc@{}}
+        \toprule
+        setting & median $f^*$ & $f^*<0.01$\\
+        \midrule
+        \textcolor{SintefYellow}{\textbf{Classic}} & $4\cdot10^{-4}$ & 25/30\\
+        \textcolor{SintefBlue}{\textbf{Stuck}}   & 4.97 & 0/30\\
+        Random only & 1.34 & 0/30\\
+        \bottomrule
+      \end{tabular}
+      \vspace{1mm}
+
+      {\scriptsize Classic: HMS 20, HMCR .9, PAR .3, bw .2.\\
+       Stuck: HMS 5, HMCR 1, PAR .3, bw .02.\\
+       Random only: HMCR 0.}
+      \vspace{2mm}
+      \begin{alertblock}{Why ``Stuck'' fails}
+        No random notes and tiny steps: once all 5 harmonies sit in one dip,
+        no operator can leave it.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 11 — Experiment 2 -----------------------------------------------------------
+\begin{frame}{Experiment 2: how much to trust the memory}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.52\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[width=\linewidth,height=55mm,
+          xlabel={HMCR},ylabel={mean best $f$ (10 seeds)},
+          xmin=0.45,xmax=1.03,ymin=0,ymax=16,
+          grid=major,grid style={SintefGrey},
+          axis line style={SintefMuted},tick label style={font=\scriptsize},
+          label style={font=\small},
+          xtick={0.5,0.6,0.7,0.8,0.9,1.0}]
+          \addplot[SintefBlue,line width=1.3pt,mark=*,mark options={fill=white}]
+            coordinates {(0.5,14.031) (0.7,3.696) (0.8,2.244) (0.9,0.979)
+                         (0.95,1.448) (0.99,4.162) (1.0,14.729)};
+          \node[circle,fill=SintefGreen,inner sep=1.6pt] at (axis cs:0.9,0.979) {};
+          \node[font=\scriptsize\bfseries,text=SintefGreen] at (axis cs:0.8,8) {best near 0.9};
+          \draw[SintefGreen,-{Latex[length=1.5mm]}] (axis cs:0.83,7.2) -- (axis cs:0.895,1.7);
+        \end{axis}
+      \end{tikzpicture}\\
+      {\tiny\color{SintefMuted}10-D Rastrigin, 20\,000 evaluations, HMS 20, PAR .3, bw .2.}
+    \end{column}
+    \begin{column}{.44\textwidth}
+      \eyebrow{10-D, 20 seeds, 20\,000 evaluations}
+      \small
+      \begin{tabular}{@{}lccc@{}}
+        \toprule
+        setting & mean & best & worst\\
+        \midrule
+        Classic & \textbf{1.12} & 0.03 & 2.43\\
+        Stuck   & 44.3 & 23.9 & 73.6\\
+        Random only & 63.9 & 49.8 & 77.3\\
+        \bottomrule
+      \end{tabular}
+      \vspace{3mm}
+      \begin{block}{Reading the curve}
+        Too little memory (HMCR $\le$ .5) is close to random search;
+        too much (HMCR $\to$ 1) freezes the population.
+        The sweet spot is a high but not total trust in memory.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 12 — Live demo --------------------------------------------------------------
+\begin{frame}{Live demo}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \eyebrow{What we will show (about 1 minute)}
+      \begin{enumerate}
+        \item \textbf{Explain} mode: one improvisation step by step
+              (memory, pitch adjustment, replace the worst).
+        \item \textbf{Compare} mode: Classic vs.\ Stuck, convergence plot.
+        \item Move one slider (HMCR $\rightarrow$ 1.0) and re-run.
+      \end{enumerate}
+      \vspace{2mm}
+      {\small\color{SintefMuted}Backup if the demo fails: the frames on
+       slides 5--6 and 10.}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \shot{compare_top.png}\\[-.5mm]
+      {\tiny\color{SintefMuted}Top view at the end of the run: Run A at the
+       centre (0,0), Run B trapped one ripple away.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 13 — Conclusions ------------------------------------------------------------
+\begin{frame}{Conclusions}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.54\textwidth}
+      \small
+      \begin{itemize}
+        \setlength{\itemsep}{1mm}
+        \item Harmony Search builds each new solution \textbf{variable by variable}
+              from a memory, with small adjustments and rare random values.
+        \item It is simple (5 parameters, one evaluation per step) and needs no
+              gradient.
+        \item On Rastrigin the classic setting found the global region in
+              25 of 30 2-D runs; removing randomness made it fail every time.
+        \item The balance HMCR / PAR / bw \emph{is} the exploration--exploitation
+              trade-off, and it is problem dependent.
+      \end{itemize}
+      \vspace{1mm}
+      \eyebrow{Possible extensions}
+      {\footnotesize Improved HS (PAR, bw change over time), Global-best HS,
+       comparison with GA / DE / CMA-ES at equal budget.}
+    \end{column}
+    \begin{column}{.42\textwidth}
+      \vspace{14mm}
+      {\fontsize{26}{28}\selectfont\bfseries\color{SintefDeep}Thank you!\par}
+      \vspace{1mm}
+      {\small\color{SintefMuted}Questions?}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Backup — References -----------------------------------------------------------
+\begin{frame}[noframenumbering]{Backup: references}
+  \small
+  \begin{enumerate}
+    \setlength{\itemsep}{2.5mm}
+    \item[{[1]}] Z.\,W.~Geem, J.\,H.~Kim, G.\,V.~Loganathan, ``A new heuristic
+      optimization algorithm: Harmony Search,'' \emph{Simulation}, 76(2), 2001.
+    \item[{[2]}] M.~Mahdavi, M.~Fesanghary, E.~Damangir, ``An improved harmony
+      search algorithm for solving optimization problems,''
+      \emph{Applied Mathematics and Computation}, 188(2), 2007.
+    \item[{[3]}] M.\,G.\,H.~Omran, M.~Mahdavi, ``Global-best harmony search,''
+      \emph{Applied Mathematics and Computation}, 198(2), 2008.
+    \item[{[4]}] L.\,A.~Rastrigin, \emph{Systems of Extremal Control}, Nauka, Moscow, 1974.
+  \end{enumerate}
+\end{frame}
+
+\end{document}

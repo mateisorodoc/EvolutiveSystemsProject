@@ -1,5 +1,17 @@
+.venv/
 __pycache__/
 *.pyc
-.venv/
-venv/
-.DS_Store
+# LaTeX build files
+*.aux
+*.log
+*.nav
+*.out
+*.snm
+*.toc
+*.fls
+*.fdb_latexmk
+*.tmp
+presentation/main.pdf
+# raw screenshots made by capture_shots.py
+presentation/shots/
+presentation/capture_*.txt

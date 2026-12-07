@@ -1,0 +1,4 @@
+manimgl @ git+https://github.com/3b1b/manim.git@fafa083a4fb274bba9cabde0b6e2f50ba6da0622
+PySide6-Essentials
+numpy
+matplotlib
