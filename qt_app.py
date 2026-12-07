@@ -5,12 +5,20 @@
 How it works: Manim draws every frame off-screen (no window of its own); each frame is
 copied into the big view of a normal Qt window, which you can move, resize and maximize.
 The panel on the left changes the Harmony Search parameters; every change re-runs that
-search and starts again from the beginning.
+search and starts again from the beginning. The Camera panel (and the mouse) give full
+control of the 3-D view.
 
-Mouse on the animation: drag to rotate the 3-D view, wheel to zoom.
-Keys: see the Help menu (the same ones as in manim_demo.py).
+Mouse on the animation:
+    left drag            orbit (turn around the surface, tilt up / down)
+    right / middle drag  pan            (also: Shift + left drag)
+    Ctrl + left drag     roll
+    wheel                zoom           (Ctrl + wheel: fine zoom)
+    double-click         reset the camera
+Keys: see the Help menu (the same ones as in manim_demo.py, plus camera keys).
 """
+import math
 import os
+import random
 import sys
 import time
 
@@ -23,9 +31,16 @@ from manimlib.event_keys import Keys  # noqa: E402
 from manimlib.scene.scene import EndScene  # noqa: E402
 
 from manim_demo import (HarmonySearchApp, PRESETS, CHOICES, LABELS, RUN_NAMES,  # noqa: E402
-                        RUN_COLORS, fmt)
+                        RUN_COLORS, MAX_SPEED, FONT, FONT_DIR, VIEWS, fmt)
 
 RUN_HEX = [color_to_hex(c) for c in RUN_COLORS]
+SPEEDS = [0.25 * 2 ** k for k in range(int(math.log2(MAX_SPEED / 0.25)) + 1)]  # x0.25..x4096
+
+# 3Blue1Brown palette
+BG, PANEL, LINE = "#0b0b0b", "#121212", "#2c2c2c"
+TEXT, MUTED = "#ECE6E2", "#8f8f8f"
+BLUE3B, YELLOW3B = "#58C4DD", "#FFFF00"
+
 TIPS = {
     "hms": "Harmony Memory Size: how many harmonies (points) the memory keeps",
     "hmcr": "Harmony Memory Considering Rate: chance that a note is copied from memory\n"
@@ -36,22 +51,70 @@ TIPS = {
     "budget": "function evaluations each run is allowed",
 }
 KEY_HELP = """\
+PLAYBACK
 SPACE        play / pause
 → / ←        one step forward / back
 R            reset to the start
 B            jump to the end
-↑ / ↓        faster / slower
+↑ / ↓        faster / slower  (x0.25 … x4096)
 E            detailed / fast animation (Explain mode)
 M            Explain / Compare mode
-V            3-D / top view
-C            reset the camera
 N            skip the intro
 
-Mouse on the animation: drag to rotate, wheel to zoom."""
+CAMERA
+mouse drag             orbit
+right / middle drag    pan   (or Shift + drag)
+Ctrl + drag            roll
+wheel                  zoom  (Ctrl + wheel: fine)
+double-click / C       reset the camera
+Shift + arrows         orbit / tilt in 10° steps
+Ctrl + Shift + ← / →   roll in 10° steps
++ / −                  zoom in / out
+V                      3-D / top view
+T  F  S                top / front / side view
+A                      auto-rotate on / off"""
+
+STYLE = f"""
+QWidget {{ font-family: "{FONT}"; font-size: 11pt; color: {TEXT}; }}
+QMainWindow, QDockWidget > QWidget {{ background: {BG}; }}
+QDockWidget::title {{ background: {BG}; padding: 6px 8px; color: {BLUE3B}; }}
+QLabel#hint {{ color: {MUTED}; font-size: 10pt; }}
+QGroupBox {{ border: 1px solid {LINE}; border-radius: 6px; margin-top: 16px;
+             padding: 10px 8px 6px 8px; background: {PANEL}; }}
+QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; }}
+QPushButton {{ background: #161616; border: 1px solid {LINE}; border-radius: 4px;
+               padding: 4px 9px; }}
+QPushButton:hover {{ border-color: {BLUE3B}; }}
+QPushButton:pressed {{ background: #1f3a44; }}
+QPushButton:checked {{ background: {BLUE3B}; color: #000; border-color: {BLUE3B}; }}
+QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {LINE};
+                        border-radius: 3px; background: #161616; }}
+QCheckBox::indicator:checked {{ background: {BLUE3B}; border-color: {BLUE3B}; }}
+QSlider::groove:horizontal {{ height: 4px; background: {LINE}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {BLUE3B}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ background: {TEXT}; width: 12px; height: 12px;
+                              margin: -5px 0; border-radius: 6px; }}
+QToolBar {{ background: {BG}; border: none; border-bottom: 1px solid {LINE};
+            spacing: 2px; padding: 3px; }}
+QToolButton {{ padding: 4px 7px; border-radius: 4px; }}
+QToolButton:hover {{ background: #1a1a1a; }}
+QToolButton:checked {{ background: #1f3a44; color: {BLUE3B}; }}
+QComboBox {{ background: #161616; border: 1px solid {LINE}; border-radius: 4px;
+             padding: 2px 8px; min-width: 64px; }}
+QComboBox QAbstractItemView {{ background: {PANEL}; selection-background-color: {BLUE3B};
+                               selection-color: #000; }}
+QMenuBar {{ background: {BG}; }}
+QMenuBar::item:selected {{ background: #1a1a1a; }}
+QMenu {{ background: {PANEL}; border: 1px solid {LINE}; }}
+QMenu::item:selected {{ background: {BLUE3B}; color: #000; }}
+QStatusBar {{ background: {BG}; color: {MUTED}; border-top: 1px solid {LINE}; }}
+QToolTip {{ background: {PANEL}; color: {TEXT}; border: 1px solid {LINE}; }}
+QScrollArea {{ border: none; background: {BG}; }}
+"""
 
 
 # ---------------------------------------------------------------------------------
-#  The animation view: shows the frames Manim draws, turns mouse drags into rotation
+#  The animation view: shows the frames Manim draws; the mouse moves the camera
 # ---------------------------------------------------------------------------------
 class SceneView(QtWidgets.QWidget):
     ASPECT = 16 / 9
@@ -61,6 +124,8 @@ class SceneView(QtWidgets.QWidget):
         self.image = None
         self.scene = None
         self.last_pos = None
+        self.drag = None
+        self.on_reset = None
         self.setMinimumSize(640, 360)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.OpenHandCursor)
@@ -89,19 +154,30 @@ class SceneView(QtWidgets.QWidget):
 
     def paintEvent(self, event):
         p = QtGui.QPainter(self)
-        p.fillRect(self.rect(), Qt.black)
+        p.fillRect(self.rect(), QtGui.QColor(BG))
         if self.image is not None:
             p.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
             p.drawImage(self.target_rect(), self.image)
 
-    # mouse: rotate and zoom the camera
+    # ---- mouse: orbit, pan, roll, zoom
     def mousePressEvent(self, e):
         self.last_pos = e.position()
-        self.setCursor(Qt.ClosedHandCursor)
+        mods = e.modifiers()
+        if e.button() in (Qt.RightButton, Qt.MiddleButton) or mods & Qt.ShiftModifier:
+            self.drag = "pan"
+        elif mods & Qt.ControlModifier:
+            self.drag = "roll"
+        else:
+            self.drag = "orbit"
+        self.setCursor(Qt.SizeAllCursor if self.drag == "pan" else Qt.ClosedHandCursor)
 
     def mouseReleaseEvent(self, e):
-        self.last_pos = None
+        self.last_pos = self.drag = None
         self.setCursor(Qt.OpenHandCursor)
+
+    def mouseDoubleClickEvent(self, e):
+        if self.on_reset is not None:
+            self.on_reset()
 
     def mouseMoveEvent(self, e):
         if self.last_pos is None or self.scene is None:
@@ -109,12 +185,20 @@ class SceneView(QtWidgets.QWidget):
         d = e.position() - self.last_pos
         self.last_pos = e.position()
         frame = self.scene.frame
-        frame.increment_theta(-0.008 * d.x())
-        frame.increment_phi(-0.008 * d.y())
+        if self.drag == "orbit":
+            frame.increment_theta(-0.008 * d.x())
+            frame.increment_phi(-0.008 * d.y())
+        elif self.drag == "roll":
+            frame.increment_gamma(0.008 * d.x())
+        elif self.drag == "pan":
+            units = frame.get_height() / max(1, self.target_rect().height())
+            rot = frame.get_inverse_camera_rotation_matrix()   # rows: right, up, out
+            frame.shift(units * (-d.x() * rot[0] + d.y() * rot[1]))
 
     def wheelEvent(self, e):
         if self.scene is not None:
-            self.scene.frame.scale(0.9 if e.angleDelta().y() > 0 else 1 / 0.9)
+            step = 0.97 if e.modifiers() & Qt.ControlModifier else 0.9
+            self.scene.frame.scale(step if e.angleDelta().y() > 0 else 1 / step)
 
 
 # ---------------------------------------------------------------------------------
@@ -132,6 +216,7 @@ class ParamControl(QtWidgets.QWidget):
         self.slider = QtWidgets.QSlider(Qt.Horizontal)
         self.slider.setRange(0, len(self.values) - 1)
         self.slider.setFocusPolicy(Qt.NoFocus)    # keys belong to the animation
+        self.slider.setStyleSheet(f"QSlider::sub-page:horizontal {{ background: {color}; }}")
         self.label = QtWidgets.QLabel()
         self.label.setMinimumWidth(44)
         self.label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -171,15 +256,20 @@ class RunBox(QtWidgets.QGroupBox):
     def __init__(self, r, params):
         super().__init__(RUN_NAMES[r])
         self.r = r
-        self.setStyleSheet(f"QGroupBox {{ color: {RUN_HEX[r]}; font-weight: bold; }}")
+        self.setStyleSheet(f"QGroupBox::title {{ color: {RUN_HEX[r]}; }}")
         lay = QtWidgets.QVBoxLayout(self)
-        presets = QtWidgets.QHBoxLayout()
-        for name in PRESETS:
+        presets = QtWidgets.QGridLayout()
+        names = list(PRESETS) + ["Random"]
+        for i, name in enumerate(names):
             b = QtWidgets.QPushButton(name)
             b.setFocusPolicy(Qt.NoFocus)
-            b.setToolTip(", ".join(f"{LABELS[k]} {fmt(k, v)}" for k, v in PRESETS[name].items()))
+            if name == "Random":
+                b.setToolTip("new random values for every parameter, on every click")
+            else:
+                b.setToolTip(", ".join(f"{LABELS[k]} {fmt(k, v)}"
+                                       for k, v in PRESETS[name].items()))
             b.clicked.connect(lambda _=False, n=name: self.apply_preset(n))
-            presets.addWidget(b)
+            presets.addWidget(b, i // 2, i % 2)
         lay.addLayout(presets)
         self.controls = {}
         for key in ("hms", "hmcr", "par", "bw", "seed"):
@@ -192,12 +282,135 @@ class RunBox(QtWidgets.QGroupBox):
         return {k: c.value for k, c in self.controls.items()}
 
     def apply_preset(self, name):
-        for k, v in PRESETS[name].items():
+        if name == "Random":      # fresh random values on every click
+            values = {k: random.choice(CHOICES[k]) for k in self.controls}
+        else:
+            values = PRESETS[name]
+        for k, v in values.items():
             self.controls[k].set_value(v)
         self.emit_change()
 
     def emit_change(self):
         self.changed.emit(self.r, self.params())
+
+
+# ---------------------------------------------------------------------------------
+#  Camera controls: angles, zoom, preset views, auto-rotate
+# ---------------------------------------------------------------------------------
+class CameraPanel(QtWidgets.QWidget):
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        lay = QtWidgets.QVBoxLayout(self)
+        grid = QtWidgets.QGridLayout()
+        self.sliders = {}
+        spec = [("theta", "turn θ", -180, 180), ("phi", "tilt φ", 0, 180),
+                ("gamma", "roll γ", -180, 180), ("zoom", "zoom", 0, 100)]
+        for row, (key, text, lo, hi) in enumerate(spec):
+            s = QtWidgets.QSlider(Qt.Horizontal)
+            s.setRange(lo, hi)
+            s.setFocusPolicy(Qt.NoFocus)
+            val = QtWidgets.QLabel()
+            val.setMinimumWidth(40)
+            val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            s.valueChanged.connect(lambda v, k=key: self.slider_moved(k, v))
+            grid.addWidget(QtWidgets.QLabel(text), row, 0)
+            grid.addWidget(s, row, 1)
+            grid.addWidget(val, row, 2)
+            self.sliders[key] = (s, val)
+        lay.addLayout(grid)
+
+        views = QtWidgets.QGridLayout()
+        for i, (name, tip, slot) in enumerate([
+                ("3-D", "the default 3-D view of this mode", lambda: self.preset(None)),
+                ("Top", "straight down  (T)", lambda: self.preset((0, 0, 0))),
+                ("Front", "from the front  (F)", lambda: self.preset((0, 90, 0))),
+                ("Side", "from the side  (S)", lambda: self.preset((90, 90, 0))),
+                ("Reset", "angles, zoom and pan back to default  (C, double-click)",
+                 lambda: self.win.send(ord("c")))]):
+            b = QtWidgets.QPushButton(name)
+            b.setToolTip(tip)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.clicked.connect(slot)
+            views.addWidget(b, i // 3, i % 3)
+        lay.addLayout(views)
+
+        rot = QtWidgets.QHBoxLayout()
+        self.auto = QtWidgets.QCheckBox("Auto-rotate")
+        self.auto.setFocusPolicy(Qt.NoFocus)
+        self.auto.setToolTip("turn slowly around the surface  (A)")
+        self.rot_speed = QtWidgets.QSlider(Qt.Horizontal)
+        self.rot_speed.setRange(2, 90)
+        self.rot_speed.setValue(15)
+        self.rot_speed.setFocusPolicy(Qt.NoFocus)
+        self.rot_speed.setToolTip("auto-rotate speed (degrees per second)")
+        rot.addWidget(self.auto)
+        rot.addWidget(self.rot_speed, 1)
+        lay.addLayout(rot)
+        hint = QtWidgets.QLabel("drag: orbit · right drag: pan · Ctrl+drag: roll\n"
+                                "wheel: zoom · double-click: reset")
+        hint.setObjectName("hint")
+        lay.addWidget(hint)
+
+    @property
+    def frame(self):
+        return self.win.scene.frame if self.win.scene is not None else None
+
+    def preset(self, angles):
+        if self.win.scene is None:
+            return
+        if angles is None:
+            angles = VIEWS[self.win.scene.mode][0]
+        self.win.send(("camera", None, tuple(angles)))
+
+    def slider_moved(self, key, v):
+        s, label = self.sliders[key]
+        label.setText(f"{v}°" if key != "zoom" else f"{self.zoom_factor(v):.2f}×")
+        f = self.frame               # sync() blocks signals, so this is always the user
+        if f is None:
+            return
+        if key == "theta":
+            f.set_theta(math.radians(v))
+        elif key == "phi":
+            f.set_phi(math.radians(v))
+        elif key == "gamma":
+            f.set_gamma(math.radians(v))
+        else:
+            f.set_height(self.default_height() / self.zoom_factor(v))
+
+    # zoom slider 0..100 <-> 0.25x .. 4x (log scale, 50 = 1x)
+    @staticmethod
+    def zoom_factor(v):
+        return 4 ** ((v - 50) / 50)
+
+    def default_height(self):
+        mode = self.win.scene.mode if self.win.scene is not None else "explain"
+        return VIEWS[mode][2]
+
+    def sync(self):
+        """Show the camera's current state on the sliders (unless one is being dragged)."""
+        f = self.frame
+        if f is None:
+            return
+        vals = {"theta": math.degrees(f.get_theta()), "phi": math.degrees(f.get_phi()),
+                "gamma": math.degrees(f.get_gamma()),
+                "zoom": 50 + 50 * math.log(max(1e-6, self.default_height() / f.get_height()), 4)}
+        for key, v in vals.items():
+            s, label = self.sliders[key]
+            if s.isSliderDown():
+                continue
+            if key in ("theta", "gamma"):
+                v = (v + 180) % 360 - 180
+            v = int(round(min(max(v, s.minimum()), s.maximum())))
+            if s.value() != v:
+                s.blockSignals(True)
+                s.setValue(v)
+                s.blockSignals(False)
+                label.setText(f"{v}°" if key != "zoom" else f"{self.zoom_factor(v):.2f}×")
+
+    def step_rotation(self, dt):
+        if self.auto.isChecked() and self.frame is not None:
+            self.frame.increment_theta(math.radians(self.rot_speed.value()) * min(dt, 0.1))
 
 
 # ---------------------------------------------------------------------------------
@@ -210,26 +423,25 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scene = None
         self.closing = False
         self.view = SceneView()
+        self.view.on_reset = lambda: self.send(ord("c"))
         self.setCentralWidget(self.view)
         self.build_actions()
         self.build_menus_and_toolbar()
         self.build_panel()
         self.status = QtWidgets.QLabel()
         self.statusBar().addWidget(self.status, 1)
-        self.resize(1500, 820)
+        self.resize(1500, 860)
 
-    # ---- actions: every one sends a key to the animation (same keys as manim_demo.py)
+    # ---- actions: most send a key to the animation (same keys as manim_demo.py)
     def build_actions(self):
-        st = self.style().standardIcon
-        S = QtWidgets.QStyle
         spec = [  # name, text, shortcut, key code sent to the scene, icon
-            ("play", "Play", "Space", Keys.SPACE, S.SP_MediaPlay),
-            ("back", "Step back", "Left", Keys.LEFT, S.SP_MediaSeekBackward),
-            ("step", "Step", "Right", Keys.RIGHT, S.SP_MediaSeekForward),
-            ("reset", "Reset", "R", ord("r"), S.SP_BrowserReload),
-            ("end", "Jump to end", "B", ord("b"), S.SP_MediaSkipForward),
-            ("slower", "Slower", "Down", Keys.DOWN, S.SP_ArrowDown),
-            ("faster", "Faster", "Up", Keys.UP, S.SP_ArrowUp),
+            ("play", "▶  Play", "Space", Keys.SPACE, None),
+            ("back", "◀  Step back", "Left", Keys.LEFT, None),
+            ("step", "Step  ▶", "Right", Keys.RIGHT, None),
+            ("reset", "↺  Reset", "R", ord("r"), None),
+            ("end", "Jump to end  ⏭", "B", ord("b"), None),
+            ("slower", "−  Slower", "Down", Keys.DOWN, None),
+            ("faster", "Faster  +", "Up", Keys.UP, None),
             ("detail", "Detailed animation", "E", ord("e"), None),
             ("mode", "Switch Explain / Compare", "M", ord("m"), None),
             ("view", "3-D / top view", "V", ord("v"), None),
@@ -241,13 +453,44 @@ class MainWindow(QtWidgets.QMainWindow):
             a = QtGui.QAction(text, self)
             a.setShortcut(QtGui.QKeySequence(shortcut))
             a.setShortcutContext(Qt.WindowShortcut)
-            if icon is not None:
-                a.setIcon(st(icon))
             a.triggered.connect(lambda _=False, k=key: self.send(k))
             self.addAction(a)
             self.acts[name] = a
         self.acts["detail"].setCheckable(True)
         self.acts["detail"].setChecked(True)
+
+        # camera keys act on the camera directly (instant)
+        deg = math.radians
+        cam = [  # name, text, shortcuts, function(frame)
+            ("orbit_l", "Orbit left", ["Shift+Left"], lambda f: f.increment_theta(deg(10))),
+            ("orbit_r", "Orbit right", ["Shift+Right"], lambda f: f.increment_theta(deg(-10))),
+            ("tilt_u", "Tilt up", ["Shift+Up"], lambda f: f.increment_phi(deg(-10))),
+            ("tilt_d", "Tilt down", ["Shift+Down"], lambda f: f.increment_phi(deg(10))),
+            ("roll_l", "Roll left", ["Ctrl+Shift+Left"], lambda f: f.increment_gamma(deg(10))),
+            ("roll_r", "Roll right", ["Ctrl+Shift+Right"], lambda f: f.increment_gamma(deg(-10))),
+            ("zoom_in", "Zoom in", ["+", "="], lambda f: f.scale(0.85)),
+            ("zoom_out", "Zoom out", ["-"], lambda f: f.scale(1 / 0.85)),
+        ]
+        for name, text, keys, fn in cam:
+            a = QtGui.QAction(text, self)
+            a.setShortcuts([QtGui.QKeySequence(k) for k in keys])
+            a.setShortcutContext(Qt.WindowShortcut)
+            a.triggered.connect(lambda _=False, fn=fn: self.scene is not None and fn(self.scene.frame))
+            self.addAction(a)
+            self.acts[name] = a
+        for name, text, key, angles in [("top", "Top view", "T", (0, 0, 0)),
+                                        ("front", "Front view", "F", (0, 90, 0)),
+                                        ("side", "Side view", "S", (90, 90, 0))]:
+            a = QtGui.QAction(text, self)
+            a.setShortcut(QtGui.QKeySequence(key))
+            a.triggered.connect(lambda _=False, ang=angles: self.send(("camera", None, ang)))
+            self.addAction(a)
+            self.acts[name] = a
+        a = QtGui.QAction("Auto-rotate", self)
+        a.setShortcut(QtGui.QKeySequence("A"))
+        a.triggered.connect(lambda: self.camera_panel.auto.toggle())
+        self.addAction(a)
+        self.acts["autorot"] = a
 
     def build_menus_and_toolbar(self):
         a = self.acts
@@ -263,8 +506,10 @@ class MainWindow(QtWidgets.QMainWindow):
         for n in ("play", "step", "back", "reset", "end", None, "faster", "slower", "detail"):
             m.addSeparator() if n is None else m.addAction(a[n])
         m = self.menuBar().addMenu("&View")
-        for n in ("mode", "view", "camera", "skip"):
-            m.addAction(a[n])
+        for n in ("mode", "skip", None, "view", "top", "front", "side", "camera", None,
+                  "orbit_l", "orbit_r", "tilt_u", "tilt_d", "roll_l", "roll_r",
+                  "zoom_in", "zoom_out", "autorot"):
+            m.addSeparator() if n is None else m.addAction(a[n])
         m = self.menuBar().addMenu("&Help")
         m.addAction("Keys and mouse", lambda: QtWidgets.QMessageBox.information(
             self, "Keys and mouse", KEY_HELP))
@@ -274,13 +519,20 @@ class MainWindow(QtWidgets.QMainWindow):
 
         tb = self.addToolBar("Playback")
         tb.setMovable(False)
-        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        tb.setToolButtonStyle(Qt.ToolButtonTextOnly)
         for n in ("play", "back", "step", "reset", "end"):
             tb.addAction(a[n])
         tb.addSeparator()
         tb.addAction(a["slower"])
-        self.speed_label = QtWidgets.QLabel(" x1 ")
-        tb.addWidget(self.speed_label)
+        self.speed_box = QtWidgets.QComboBox()
+        for v in SPEEDS:
+            self.speed_box.addItem(f"×{v:g}", v)
+        self.speed_box.setFocusPolicy(Qt.NoFocus)
+        self.speed_box.setToolTip("playback speed (evaluations per frame when fast)")
+        self.speed_box.setCurrentIndex(SPEEDS.index(1.0))
+        self.speed_box.currentIndexChanged.connect(
+            lambda i: self.send(("speed", None, self.speed_box.itemData(i))))
+        tb.addWidget(self.speed_box)
         tb.addAction(a["faster"])
         tb.addSeparator()
         tb.addAction(a["detail"])
@@ -289,7 +541,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for b in tb.findChildren(QtWidgets.QToolButton):
             b.setFocusPolicy(Qt.NoFocus)
 
-    # ---- the dock panel on the left
+    # ---- the dock panels on the left
     def build_panel(self):
         panel = QtWidgets.QWidget()
         lay = QtWidgets.QVBoxLayout(panel)
@@ -309,7 +561,7 @@ class MainWindow(QtWidgets.QMainWindow):
         lay.addLayout(modes)
         hint = QtWidgets.QLabel("Explain: Run A, step by step.\n"
                                 "Compare: Run A vs Run B, side by side.")
-        hint.setStyleSheet("color: #999;")
+        hint.setObjectName("hint")
         lay.addWidget(hint)
 
         defaults = [dict(PRESETS["Classic"], seed=1), dict(PRESETS["Stuck"], seed=1)]
@@ -322,17 +574,27 @@ class MainWindow(QtWidgets.QMainWindow):
 
         budget_box = QtWidgets.QGroupBox("Both runs")
         bl = QtWidgets.QVBoxLayout(budget_box)
-        self.budget = ParamControl("budget", 2000, "white")
+        self.budget = ParamControl("budget", 2000, TEXT)
         self.budget.committed.connect(lambda: self.send(("budget", None, self.budget.value)))
         bl.addWidget(self.budget)
         lay.addWidget(budget_box)
+
+        cam_box = QtWidgets.QGroupBox("Camera")
+        cl = QtWidgets.QVBoxLayout(cam_box)
+        self.camera_panel = CameraPanel(self)
+        cl.addWidget(self.camera_panel)
+        lay.addWidget(cam_box)
         lay.addStretch(1)
 
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidget(panel)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         dock = QtWidgets.QDockWidget("Parameters", self)
-        dock.setWidget(panel)
+        dock.setWidget(scroll)
         dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable
                          | QtWidgets.QDockWidget.DockWidgetFloatable)
-        dock.setMinimumWidth(300)
+        dock.setMinimumWidth(330)
         self.addDockWidget(Qt.LeftDockWidgetArea, dock)
 
     # ---- talking to the animation
@@ -345,15 +607,17 @@ class MainWindow(QtWidgets.QMainWindow):
         s = self.scene
         if not hasattr(s, "ev"):
             return
-        self.acts["play"].setText("Pause" if s.playing else "Play")
-        self.acts["play"].setIcon(self.style().standardIcon(
-            QtWidgets.QStyle.SP_MediaPause if s.playing else QtWidgets.QStyle.SP_MediaPlay))
+        self.acts["play"].setText("❚❚  Pause" if s.playing else "▶  Play")
         self.acts["detail"].setChecked(s.explain)
         self.acts["detail"].setEnabled(s.mode == "explain")
         self.mode_btns[s.mode].setChecked(True)
-        self.speed_label.setText(f" x{s.speed:g} ")
+        if s.speed in SPEEDS and self.speed_box.currentData() != s.speed:
+            self.speed_box.blockSignals(True)
+            self.speed_box.setCurrentIndex(SPEEDS.index(s.speed))
+            self.speed_box.blockSignals(False)
+        self.camera_panel.sync()
         parts = ["playing" if s.playing else "paused", f"{s.mode} mode",
-                 f"evaluations {s.ev} / {s.budget}"]
+                 f"evaluations {s.ev} / {s.budget}", f"speed ×{s.speed:g}"]
         if getattr(s, "ex_track", None) is not None and getattr(s, "cmp_tracks", [None])[0]:
             for t in s.tracks:
                 parts.append(f"{t.name}: best f = {t.hist[t.index(s.ev)]['best']:.4f}")
@@ -379,10 +643,12 @@ class MainWindow(QtWidgets.QMainWindow):
 # ---------------------------------------------------------------------------------
 class QtHarmonySearch(HarmonySearchApp):
     interactive = True
+    samples = 4          # multisampling: smooth (anti-aliased) edges
 
     def __init__(self, win, **kwargs):
         self.win = win
         self.next_frame = time.time()
+        self.last_draw = time.time()
         super().__init__(**kwargs)
 
     def is_window_closing(self):
@@ -395,6 +661,9 @@ class QtHarmonySearch(HarmonySearchApp):
             raise EndScene()
         if self.skip_animations and not force_draw:
             return
+        now = time.time()
+        self.win.camera_panel.step_rotation(now - self.last_draw)
+        self.last_draw = now
         self.camera.default_pixel_shape = self.win.view.render_size()
         self.camera.capture(*self.mobjects)
         self.win.view.show_frame(self.camera)
@@ -409,29 +678,34 @@ class QtHarmonySearch(HarmonySearchApp):
             time.sleep(min(left, 0.004))
 
 
-def dark_palette():
+def theme_palette():
     p = QtGui.QPalette()
-    for role, c in [(QtGui.QPalette.Window, "#1e1e1e"), (QtGui.QPalette.WindowText, "#e6e6e6"),
-                    (QtGui.QPalette.Base, "#141414"), (QtGui.QPalette.AlternateBase, "#262626"),
-                    (QtGui.QPalette.Text, "#e6e6e6"), (QtGui.QPalette.Button, "#2b2b2b"),
-                    (QtGui.QPalette.ButtonText, "#e6e6e6"), (QtGui.QPalette.Highlight, "#3b8ed0"),
-                    (QtGui.QPalette.HighlightedText, "#ffffff"), (QtGui.QPalette.ToolTipBase, "#2b2b2b"),
-                    (QtGui.QPalette.ToolTipText, "#e6e6e6")]:
+    for role, c in [(QtGui.QPalette.Window, BG), (QtGui.QPalette.WindowText, TEXT),
+                    (QtGui.QPalette.Base, "#000000"), (QtGui.QPalette.AlternateBase, PANEL),
+                    (QtGui.QPalette.Text, TEXT), (QtGui.QPalette.Button, "#161616"),
+                    (QtGui.QPalette.ButtonText, TEXT), (QtGui.QPalette.Highlight, BLUE3B),
+                    (QtGui.QPalette.HighlightedText, "#000000"),
+                    (QtGui.QPalette.ToolTipBase, PANEL), (QtGui.QPalette.ToolTipText, TEXT)]:
         p.setColor(role, QtGui.QColor(c))
-    p.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.Text, QtGui.QColor("#777"))
-    p.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.ButtonText, QtGui.QColor("#777"))
+    p.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.Text, QtGui.QColor("#666"))
+    p.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.ButtonText, QtGui.QColor("#666"))
     return p
 
 
 def main():
     app = QtWidgets.QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setPalette(dark_palette())
-    app.setStyleSheet("QPushButton:checked { background: #3b6ea5; color: white; font-weight: bold; }")
+    for f in sorted(os.listdir(FONT_DIR)):
+        if f.lower().endswith((".ttf", ".otf")):
+            QtGui.QFontDatabase.addApplicationFont(os.path.join(FONT_DIR, f))
+    app.setFont(QtGui.QFont(FONT, 11))
+    app.setPalette(theme_palette())
+    app.setStyleSheet(STYLE)
     win = MainWindow()
     win.show()
     app.processEvents()
-    scene = QtHarmonySearch(win, camera_config=dict(resolution=win.view.render_size(), fps=30))
+    scene = QtHarmonySearch(win, camera_config=dict(resolution=win.view.render_size(),
+                                                    fps=30))
     win.scene = win.view.scene = scene
     scene.run()          # returns when the window is closed
 

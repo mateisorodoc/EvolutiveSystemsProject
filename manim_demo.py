@@ -39,10 +39,28 @@ from harmony_search import harmony_search  # noqa: E402
 manim_config.tex.template = "basic"
 manim_config.directories.latex_cache = os.path.join(tempfile.gettempdir(), "manim_latex")
 
+# 3Blue1Brown look: text in CMU Serif (the font of his videos, bundled in fonts/),
+# a dark background, BLUE_E surfaces with a thin white mesh.
+FONT = "CMU Serif"
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+try:
+    import manimpango
+    for _f in sorted(os.listdir(FONT_DIR)):
+        if _f.lower().endswith((".ttf", ".otf")):
+            manimpango.register_font(os.path.join(FONT_DIR, _f))
+    manim_config.text.font = FONT
+except Exception as _e:              # keep working with the default font
+    print("could not load CMU Serif, using the default font:", _e)
+
+BACKGROUND = "#0b0b0b"
+SURFACE_COLOR, SURFACE_OPACITY = BLUE_E, 0.85
+MAX_SPEED = 4096                     # UP doubles the speed up to this (x0.25 ... x4096)
+
 PRESETS = {
     "Classic": dict(hms=20, hmcr=0.9, par=0.3, bw=0.2),   # the textbook setting
     "Stuck": dict(hms=5, hmcr=1.0, par=0.3, bw=0.02),     # no random notes, tiny steps
-    "Random": dict(hms=20, hmcr=0.0, par=0.3, bw=0.2),    # only random notes
+    "No memory": dict(hms=20, hmcr=0.0, par=0.3, bw=0.2),  # only random notes
+    # "Random" (in the app) draws new random values for every parameter on each click
 }
 # allowed values of every parameter (sliders snap to these)
 CHOICES = {
@@ -106,15 +124,16 @@ class Landscape:
         self.origin = o
 
         def graph(func):
-            return self.axes.get_graph(func, color=BLUE_D, opacity=0.75, resolution=(121, 121))
+            return self.axes.get_graph(func, color=SURFACE_COLOR, opacity=SURFACE_OPACITY,
+                                       resolution=(121, 121))
 
         self.surface = graph(lambda u, v: rastrigin([u, v]))
         self.flat = graph(lambda u, v: 0.0)  # the surface on screen (the intro bends it)
         for s in (self.surface, self.flat):
-            s.set_shading(0.25, 0.25, 0.5)
-        self.mesh = SurfaceMesh(self.surface, resolution=(21, 21), stroke_width=0.6,
-                                stroke_color=BLUE_A)
-        self.mesh.set_stroke(opacity=0.25)
+            s.set_shading(0.35, 0.3, 0.5)
+        self.mesh = SurfaceMesh(self.surface, resolution=(21, 21), stroke_width=0.5,
+                                stroke_color=WHITE)
+        self.mesh.set_stroke(opacity=0.22)
 
     def park(self, hidden):
         """An invisible surface still hides what is behind it, so move hidden ones far away."""
@@ -266,7 +285,7 @@ class MemoryTable(VGroup):
 class HarmonySearchApp(Scene):
     def setup(self):
         super().setup()
-        self.camera.background_rgba = [0, 0, 0, 1]
+        self.camera.background_rgba = list(color_to_rgba(BACKGROUND))
         # keys (int codes) and commands from the app window: (kind, run, value) tuples.
         # They are handled one at a time by the main loop, between animations.
         self.events = []
@@ -355,15 +374,15 @@ class HarmonySearchApp(Scene):
         ripples = VGroup(formula[r"10\cos(2\pi x)"], formula[r"10\cos(2\pi y)"])
         self.iplay(Write(formula), run_time=2)
 
-        self.iplay(land.flat.animate.set_opacity(0.75), ShowCreation(land.axes))
+        self.iplay(land.flat.animate.set_opacity(SURFACE_OPACITY), ShowCreation(land.axes))
         angles, center, height = VIEWS["explain"]
         self.iplay(frame.animate.reorient(*angles, center, height), run_time=2)
 
         b_lab = txt("a bowl...", font_size=30, color=YELLOW).fix_in_frame()
         b_lab.next_to(formula, DOWN).align_to(bowl, LEFT)
         self.iplay(bowl.animate.set_color(YELLOW), FadeIn(b_lab))
-        bowl_surface = land.axes.get_graph(lambda u, v: u * u + v * v, color=BLUE_D,
-                                           opacity=0.75, resolution=(121, 121))
+        bowl_surface = land.axes.get_graph(lambda u, v: u * u + v * v, color=SURFACE_COLOR,
+                                           opacity=SURFACE_OPACITY, resolution=(121, 121))
         self.iplay(Transform(land.flat, bowl_surface), run_time=2)
 
         r_lab = txt("...plus ripples", font_size=30, color=TEAL).fix_in_frame()
@@ -518,9 +537,16 @@ class HarmonySearchApp(Scene):
                 pts = np.vstack([pts, pts])
             self.curves[r].set_points_as_corners(pts).fix_in_frame()
 
-    def say(self, text, color=WHITE, run_time=0.4):
-        """Replace the caption at the top of the animation area."""
-        new = txt(text, font_size=24, color=color).set_max_width(CAPTION_WIDTH)
+    def say(self, text, color=WHITE, run_time=0.4, key=None):
+        """Replace the caption at the top of the animation area. With `key`, the text
+        is white and only that phrase gets `color` (the way 3b1b colours terms)."""
+        new = txt(text, font_size=28, color=WHITE if key else color)
+        if key:
+            try:
+                new[key].set_color(color)
+            except Exception:
+                new.set_color(color)
+        new.set_max_width(CAPTION_WIDTH)
         new.move_to(CAPTION_POS, aligned_edge=LEFT).fix_in_frame()
         self.play(FadeTransform(self.caption, new), run_time=run_time / self.speed)
         self.caption = new
@@ -562,7 +588,7 @@ class HarmonySearchApp(Scene):
         self.ev = max(self.ev, self.start_ev())
         for t in self.tracks:
             t.show(self.ev)
-        anims = [l.flat.animate.set_opacity(0.75) for l in new_lands]
+        anims = [l.flat.animate.set_opacity(SURFACE_OPACITY) for l in new_lands]
         anims += [FadeIn(VGroup(l.axes, l.mesh)) for l in new_lands]
         anims += [FadeIn(m) for t in self.tracks for m in t.mobjects()]
         anims += [FadeIn(self.table if mode == "explain" else self.graph)]
@@ -611,6 +637,11 @@ class HarmonySearchApp(Scene):
             self.budget_changed()
         elif kind == "mode":
             self.set_mode(value)
+        elif kind == "speed":
+            self.speed = float(np.clip(value, 0.25, MAX_SPEED))
+        elif kind == "camera":           # smooth move to (theta, phi, gamma) in degrees
+            _, center, height = VIEWS[self.mode]
+            self.play(self.frame.animate.reorient(*value, center, height), run_time=0.8)
         self.refresh()
 
     def handle_key(self, key):
@@ -629,7 +660,7 @@ class HarmonySearchApp(Scene):
         elif key == ord("r"):
             self.reset()
         elif key == Keys.UP:
-            self.speed = min(self.speed * 2, 64)
+            self.speed = min(self.speed * 2, MAX_SPEED)
         elif key == Keys.DOWN:
             self.speed = max(self.speed / 2, 0.25)
         elif key == ord("e"):
@@ -660,7 +691,8 @@ class HarmonySearchApp(Scene):
         self.refresh()
 
     def step_forward(self, single=False):
-        if self.explain and self.mode == "explain":
+        # detailed animation, unless playing faster than x16 (then it would only crawl)
+        if self.explain and self.mode == "explain" and (single or self.speed <= 16):
             self.explain_step()
             self.clear_caption()
         else:
@@ -720,7 +752,7 @@ class HarmonySearchApp(Scene):
                 rect.fix_in_frame()
                 line = make_line(raw, YELLOW)
                 self.say(f"Memory consideration (p = HMCR = {hm['hmcr']:.2f}): "
-                         f"copy {axis} from harmony #{src}", YELLOW)
+                         f"copy {axis} from harmony #{src}", YELLOW, key="Memory consideration")
                 tab.put_extra(1 + j, raw)
                 self.play(ShowCreation(rect), Flash(t.dots[src].get_center(), color=YELLOW),
                           t.dots[src].animate.scale(1.6), run_time=rt)
@@ -729,12 +761,13 @@ class HarmonySearchApp(Scene):
                 marks.append(rect)
                 if d["adjust"][j] != 0:
                     self.say(f"Pitch adjustment (p = PAR = {hm['par']:.2f}): nudge {axis} by "
-                             f"{d['adjust'][j]:+.3f}  (at most bw = {hm['bw']:.2f})", ORANGE)
+                             f"{d['adjust'][j]:+.3f}  (at most bw = {hm['bw']:.2f})", ORANGE,
+                             key="Pitch adjustment")
                     self.play(Transform(line, make_line(new[j], ORANGE)),
                               ChangeDecimalToValue(tab.extra[1 + j], new[j]), run_time=rt)
             else:
                 self.say(f"Random note (p = 1 - HMCR = {1 - hm['hmcr']:.2f}): "
-                         f"{axis} chosen at random", TEAL)
+                         f"{axis} chosen at random", TEAL, key="Random note")
                 line = make_line(new[j], TEAL)
                 tab.put_extra(1 + j, new[j])
                 self.play(FadeIn(tab.extra[1 + j], scale=2), ShowCreation(line), run_time=rt)
@@ -742,15 +775,16 @@ class HarmonySearchApp(Scene):
 
         # the new harmony is where the two lines cross
         dot = GlowDot(land.lift(new)[0], color=WHITE, radius=0.3).deactivate_depth_test()
-        self.say(f"New harmony = where the lines cross.   f = {d['new_score']:.3f}")
+        self.say(f"New harmony = where the lines cross.   f = {d['new_score']:.3f}",
+                 BLUE_B, key="New harmony")
         tab.put_extra(3, d["new_score"])
         self.play(FadeIn(dot, scale=4), FadeIn(tab.extra[3]), run_time=rt)
 
         w = d["worst"]
         w_rect = SurroundingRectangle(tab.rows[w], color=RED, buff=0.03).fix_in_frame()
-        verdict = "yes -> it replaces the worst" if d["accepted"] else "no -> discard it"
+        verdict = "yes → it replaces the worst" if d["accepted"] else "no → discard it"
         self.say(f"Better than the worst harmony #{w} (f = {prev['scores'][w]:.3f})?  {verdict}",
-                 GREEN if d["accepted"] else RED)
+                 GREEN if d["accepted"] else RED, key=verdict)
         self.play(ShowCreation(w_rect), Flash(t.dots[w].get_center(), color=RED), run_time=rt)
         if d["accepted"]:
             self.add_trail(t, prev["points"][w], new)
